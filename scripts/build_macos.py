@@ -179,6 +179,14 @@ def verify_provisioning_profile_embedded(bundle):
         raise ValueError('The Lite bundle has no embedded provisioning profile.')
 
 
+def verify_app_category(bundle):
+    """App Store Connect rejects a Mac app whose Info.plist lacks a category UTI (error 90242)."""
+    info = plistlib.loads((Path(bundle) / 'Contents' / 'Info.plist').read_bytes())
+    if not str(info.get('LSApplicationCategoryType', '')).startswith('public.app-category.'):
+        raise ValueError('The Lite bundle has no App Store category: set bundle.category so Info.plist gets '
+                         'LSApplicationCategoryType.')
+
+
 def installer_command(bundle, package, identity):
     return ['/usr/bin/productbuild', '--component', str(bundle), '/Applications', '--sign', identity, str(package)]
 
@@ -391,6 +399,7 @@ def main():
             raise ValueError('The bundle was not signed with the selected identity.')
         if store:
             verify_provisioning_profile_embedded(bundle)
+            verify_app_category(bundle)
             package = bundle.parents[1] / 'pkg' / f'{name}.pkg'
             package.parent.mkdir(exist_ok=True)
             package.unlink(missing_ok=True)
