@@ -33,6 +33,7 @@
   },
   "bundle": {
     "active": true,
+    "category": "Utilities",
     "targets": [
       "app"
     ],

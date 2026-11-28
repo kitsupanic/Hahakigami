@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 import hashlib
 import unittest
-from build_macos import RELEASE, release_environment, development_identities, select_identity, local_environment, verify_metadata, leaf_certificate_sha1, prepare_benchmark_output, benchmark_windows, benchmark_frontend_command, verify_entitlements, check_lite_options, lite_overlay, lite_build_arguments, LITE_ENTITLEMENTS, LITE_CONFIG, LITE_REQUIRED_ENTITLEMENTS, APPLE_DISTRIBUTION, INSTALLER, check_store_options, appstore_environment, with_provisioning_profile, installer_command, verify_package_signature, verify_provisioning_profile_embedded, check_provisioning_profile, PROVISIONING_PROFILE_NAME, identity_names, identity_name, identity_team, store_identifiers, store_entitlements, with_entitlements
+from build_macos import RELEASE, release_environment, development_identities, select_identity, local_environment, verify_metadata, leaf_certificate_sha1, prepare_benchmark_output, benchmark_windows, benchmark_frontend_command, verify_entitlements, check_lite_options, lite_overlay, lite_build_arguments, LITE_ENTITLEMENTS, LITE_CONFIG, LITE_REQUIRED_ENTITLEMENTS, APPLE_DISTRIBUTION, INSTALLER, check_store_options, appstore_environment, with_provisioning_profile, installer_command, verify_package_signature, verify_provisioning_profile_embedded, check_provisioning_profile, PROVISIONING_PROFILE_NAME, verify_app_category, identity_names, identity_name, identity_team, store_identifiers, store_entitlements, with_entitlements
 
 class LocalSigningTests(unittest.TestCase):
     def test_existing_development_identity_selection_fails_closed(self):
@@ -214,6 +214,21 @@ class AppStoreBuildTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'provisioning profile'): verify_provisioning_profile_embedded(bundle)
             (bundle / 'Contents' / PROVISIONING_PROFILE_NAME).write_bytes(b'profile')
             verify_provisioning_profile_embedded(bundle)
+
+    def test_the_built_app_must_name_an_app_store_category(self):
+        from pathlib import Path
+        import plistlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / 'Hahakigami Lite.app'
+            (bundle / 'Contents').mkdir(parents=True)
+            info = bundle / 'Contents' / 'Info.plist'
+            info.write_bytes(plistlib.dumps({'CFBundleIdentifier': 'app.hahakigami.lite'}))
+            with self.assertRaisesRegex(ValueError, 'LSApplicationCategoryType'): verify_app_category(bundle)
+            info.write_bytes(plistlib.dumps({'LSApplicationCategoryType': 'Utilities'}))
+            with self.assertRaisesRegex(ValueError, 'LSApplicationCategoryType'): verify_app_category(bundle)
+            info.write_bytes(plistlib.dumps({'LSApplicationCategoryType': 'public.app-category.utilities'}))
+            verify_app_category(bundle)
 
     def test_the_installer_is_built_from_the_app_and_signed_with_the_selected_identity(self):
         from pathlib import Path
