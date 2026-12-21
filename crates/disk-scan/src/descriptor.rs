@@ -76,7 +76,7 @@ pub(crate) fn identity_child(fd: &OwnedFd, name: &ChildName) -> io::Result<Ident
     })?;
     Ok(stat_identity(&stat))
 }
-/// Opens every component without following links, then validates the queued directory identity.
+/// Opens the directory without following a link anywhere in its path, then validates the queued directory identity.
 pub(crate) fn open(path: &Path, expected: &Identity) -> io::Result<OwnedFd> {
     if !path.is_absolute() {
         return Err(io::Error::new(
@@ -84,37 +84,54 @@ pub(crate) fn open(path: &Path, expected: &Identity) -> io::Result<OwnedFd> {
             "absolute path required",
         ));
     }
-    let raw = syscall(|| unsafe {
-        libc::open(
-            c"/".as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    })?;
-    let mut fd = unsafe { OwnedFd::from_raw_fd(raw) };
-    for component in path.components() {
-        match component {
-            Component::RootDir => {}
-            Component::Normal(name) => {
-                let name = cstr(name)?;
-                let raw = syscall(|| unsafe {
-                    libc::openat(
-                        fd.as_raw_fd(),
-                        name.as_ptr(),
-                        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                    )
-                })?;
-                fd = unsafe { OwnedFd::from_raw_fd(raw) };
-            }
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "non-normal directory path",
-                ))
-            }
-        }
+    if !path
+        .components()
+        .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "non-normal directory path",
+        ));
     }
+    let fd = open_no_links(path)?;
     if identity_fd(&fd)? != *expected {
         return Err(replaced());
+    }
+    Ok(fd)
+}
+/// In one call, so the folders above `path` need not be readable: the App Sandbox refuses to read `/Users` when only
+/// a folder below it was picked (Lite, ADR 0007).
+#[cfg(target_os = "macos")]
+fn open_no_links(path: &Path) -> io::Result<OwnedFd> {
+    let name = cstr(path.as_os_str())?;
+    let opened = syscall(|| unsafe {
+        libc::open(
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW_ANY | libc::O_CLOEXEC,
+        )
+    });
+    match opened {
+        Ok(raw) => Ok(unsafe { OwnedFd::from_raw_fd(raw) }),
+        // Longer than one call accepts.
+        Err(e) if e.raw_os_error() == Some(libc::ENAMETOOLONG) => open_by_component(path),
+        Err(e) => Err(e),
+    }
+}
+#[cfg(not(target_os = "macos"))]
+fn open_no_links(path: &Path) -> io::Result<OwnedFd> {
+    open_by_component(path)
+}
+/// Opens every component in turn; each one must be readable.
+fn open_by_component(path: &Path) -> io::Result<OwnedFd> {
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let raw = syscall(|| unsafe { libc::open(c"/".as_ptr(), flags) })?;
+    let mut fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    for component in path.components() {
+        if let Component::Normal(name) = component {
+            let name = cstr(name)?;
+            let raw = syscall(|| unsafe { libc::openat(fd.as_raw_fd(), name.as_ptr(), flags) })?;
+            fd = unsafe { OwnedFd::from_raw_fd(raw) };
+        }
     }
     Ok(fd)
 }
@@ -520,6 +537,48 @@ mod tests {
         std::fs::canonicalize(p).unwrap()
     }
     #[cfg(target_os = "macos")]
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_folder_opens_below_a_parent_that_cannot_be_read_but_never_through_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = fixture("unreadable-parent");
+        let parent = base.join("parent");
+        let folder = parent.join("folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::os::unix::fs::symlink(&parent, base.join("link")).unwrap();
+        let expected = crate::platform_identity(&folder).unwrap();
+        // Searchable, not readable: what the App Sandbox makes of the folders above a picked one.
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o311)).unwrap();
+        let opened = super::open(&folder, &expected);
+        let linked = super::open(&base.join("link/folder"), &expected);
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        opened.unwrap();
+        assert_eq!(linked.unwrap_err().raw_os_error(), Some(libc::ELOOP));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_path_longer_than_one_open_accepts_still_opens() {
+        let base = fixture("long-path");
+        let mut path = base.clone();
+        let start = std::fs::File::open(&path).unwrap();
+        let mut fd: std::os::fd::OwnedFd = start.into();
+        let name = "n".repeat(200);
+        let c_name = std::ffi::CString::new(name.clone()).unwrap();
+        for _ in 0..6 {
+            use std::os::fd::{AsRawFd, FromRawFd};
+            unsafe {
+                assert_eq!(libc::mkdirat(fd.as_raw_fd(), c_name.as_ptr(), 0o755), 0);
+                let raw = libc::openat(fd.as_raw_fd(), c_name.as_ptr(), libc::O_RDONLY);
+                assert!(raw >= 0);
+                fd = std::os::fd::OwnedFd::from_raw_fd(raw);
+            }
+            path.push(&name);
+        }
+        let expected = super::identity_fd(&fd).unwrap();
+        super::open(&path, &expected).unwrap();
+        std::fs::remove_dir_all(base).unwrap();
+    }
     #[test]
     fn replaced_file_reads_as_vanished() {
         let p = fixture("replaced-file");
