@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 LITE_CONFIG = ROOT / 'src-tauri/tauri.lite.conf.json'
+# Merged by tauri into the Info.plist of both editions.
+PURPOSE_STRINGS = ROOT / 'src-tauri/Info.plist'
 # The App Sandbox plus what Lite uses inside it (ADR 0007); network.client is what lets WebKit render.
 LITE_SANDBOX_ENTITLEMENT = 'com.apple.security.app-sandbox'
 LITE_REQUIRED_ENTITLEMENTS = (LITE_SANDBOX_ENTITLEMENT, 'com.apple.security.files.user-selected.read-write',
@@ -177,6 +179,14 @@ def verify_provisioning_profile_embedded(bundle):
     embedded = Path(bundle) / 'Contents' / PROVISIONING_PROFILE_NAME
     if not embedded.is_file() or embedded.stat().st_size == 0:
         raise ValueError('The Lite bundle has no embedded provisioning profile.')
+
+
+def verify_purpose_strings(bundle):
+    """App Review rejects a Mac app that triggers a privacy prompt without saying why (guideline 5.1.1(ii))."""
+    info = plistlib.loads((Path(bundle) / 'Contents' / 'Info.plist').read_bytes())
+    missing = [key for key in plistlib.loads(PURPOSE_STRINGS.read_bytes()) if not info.get(key)]
+    if missing:
+        raise ValueError(f'The Lite bundle lacks purpose strings from src-tauri/Info.plist: {", ".join(missing)}.')
 
 
 def verify_app_category(bundle):
@@ -400,6 +410,7 @@ def main():
         if store:
             verify_provisioning_profile_embedded(bundle)
             verify_app_category(bundle)
+            verify_purpose_strings(bundle)
             package = bundle.parents[1] / 'pkg' / f'{name}.pkg'
             package.parent.mkdir(exist_ok=True)
             package.unlink(missing_ok=True)

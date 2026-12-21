@@ -514,18 +514,22 @@ fn registered_target(
         .cloned()
         .ok_or_else(|| "Choose a registered folder or volume first.".to_string())
 }
-/// Allows the registered target `target_id` by the folder the person picked for it. Only the target itself will do:
-/// another folder is refused and remembered nowhere, so the person is never left allowing something that does not
-/// make the disk scannable.
-fn allow_picked(state: &AppState, target_id: &str, picked: PathBuf) -> Result<(), String> {
-    let (target, path) = registered_target(state, target_id)?;
-    let name = target.name;
-    if plain_spelling(picked.clone()) != path {
-        return Err(format!(
-            "Choose {name} in the Open dialog to allow access to it."
-        ));
-    }
-    pick_folder(state, picked).map(|_| ())
+/// Allows the folder the person picked in the Open dialog of the registered target `target_id`. Any folder will do:
+/// the dialog suggests the home folder, not the startup disk (`dialog_start`), so accepting it must work. The target
+/// itself is allowed only if the pick is that target or contains it.
+fn allow_picked(
+    state: &AppState,
+    target_id: &str,
+    picked: PathBuf,
+) -> Result<platform::Target, String> {
+    registered_target(state, target_id)?;
+    pick_folder(state, picked)
+}
+/// Where the Open dialog for `target` starts: at the target, but never above the home folder. App Review guideline
+/// 2.4.5(v) rejects a dialog that suggests `/`.
+fn dialog_start(target: &Path, home: Option<PathBuf>) -> PathBuf {
+    home.filter(|home| home.starts_with(target))
+        .unwrap_or_else(|| target.to_path_buf())
 }
 /// Forgets the Allowed location that is the registered target `target_id` and ends access to it. A scan already
 /// done stays where it is; only the next scan needs access again. A target allowed only through an outer location
@@ -559,26 +563,45 @@ async fn remove_access(app: tauri::AppHandle, target_id: String) -> Result<Vec<S
     .await
     .map_err(|e| e.to_string())?
 }
-/// Opens the Open dialog at a target that is not allowed yet. Returns the allowed ids afterwards; a cancelled dialog
-/// changes nothing.
+/// What "Allow access…" did: the ids allowed afterwards and the folder picked, `None` when the dialog was cancelled.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AllowedAccess {
+    allowed_ids: Vec<String>,
+    picked: Option<platform::Target>,
+}
+/// Opens the Open dialog for a target that is not allowed yet and allows the folder picked in it.
 #[tauri::command]
-async fn allow_access(app: tauri::AppHandle, target_id: String) -> Result<Vec<String>, String> {
+async fn allow_access(app: tauri::AppHandle, target_id: String) -> Result<AllowedAccess, String> {
     // The dialog, canonicalize and the bookmark calls can hang on an unresponsive mount, like the picker itself.
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let (_, path) = registered_target(&state, &target_id)?;
-        // The dialog opens at the place being allowed (`/` for the startup disk).
-        if let Some(file) = app
+        let (target, path) = registered_target(&state, &target_id)?;
+        let picked = app
             .dialog()
             .file()
-            .set_directory(&path)
-            .blocking_pick_folder()
-        {
-            let picked = file.into_path().map_err(|e| e.to_string())?;
-            let picked = std::fs::canonicalize(picked).map_err(|e| e.to_string())?;
-            allow_picked(&state, &target_id, picked)?;
-        }
-        Ok(allowed_ids(&state))
+            .set_title(if target.volume {
+                format!(
+                    "Choose a folder to scan. To scan the whole disk, choose {}.",
+                    target.name
+                )
+            } else {
+                format!("Choose {} or another folder to scan.", target.name)
+            })
+            .set_directory(dialog_start(&path, platform::home_dir()))
+            .blocking_pick_folder();
+        let picked = match picked {
+            Some(file) => {
+                let picked = file.into_path().map_err(|e| e.to_string())?;
+                let picked = std::fs::canonicalize(picked).map_err(|e| e.to_string())?;
+                Some(allow_picked(&state, &target_id, picked)?)
+            }
+            None => None,
+        };
+        Ok(AllowedAccess {
+            allowed_ids: allowed_ids(&state),
+            picked,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -595,7 +618,14 @@ async fn allowed_target_ids(app: tauri::AppHandle) -> Result<Vec<String>, String
 async fn choose_folder(app: tauri::AppHandle) -> Result<Option<platform::Target>, String> {
     // canonicalize, statvfs and register's lstat/statfs can hang on an unresponsive mount, like the picker itself.
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(file) = app.dialog().file().blocking_pick_folder() else {
+        let mut dialog = app.dialog().file();
+        // Without a start folder macOS reopens the last one used, which in Lite may be `/` (see `dialog_start`).
+        if edition::CURRENT.scan_targets_require_allowed_location {
+            if let Some(home) = platform::home_dir() {
+                dialog = dialog.set_directory(home);
+            }
+        }
+        let Some(file) = dialog.blocking_pick_folder() else {
             return Ok(None);
         };
         let path = file.into_path().map_err(|e| e.to_string())?;

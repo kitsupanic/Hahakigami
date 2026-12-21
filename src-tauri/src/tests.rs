@@ -1330,21 +1330,30 @@ fn a_disk_is_allowed_once_its_own_folder_is_picked_and_not_before() {
     assert!(allowed_ids(&relaunched).contains(&again.id));
 }
 #[test]
-fn picking_another_folder_than_the_disk_allows_nothing() {
+fn picking_another_folder_than_the_disk_allows_that_folder_only() {
     let store = tempfile::tempdir().unwrap();
     let state = lite_state(&store.path().join("allowed-locations.json"));
     let (_dir, disk_path) = disk_root();
     let inner = disk_path.join("inner");
     std::fs::create_dir(&inner).unwrap();
     let disk = listed_disk(&state, &disk_path);
-    let refused = allow_picked(&state, &disk.id, inner).err().unwrap();
-    assert!(refused.contains("disk"), "{refused}");
-    assert_eq!(allowed_ids(&state), Vec::<String>::new());
-    // Nothing was remembered: a scan of the disk is still refused.
+    let picked = allow_picked(&state, &disk.id, inner.clone()).unwrap();
+    assert_eq!(picked.path, inner.to_string_lossy());
+    assert_eq!(allowed_ids(&state), vec![picked.id]);
+    assert_eq!(scan_of(&state, &inner).unwrap().entries, 1);
     assert!(scan_of(&state, &disk_path)
         .err()
         .unwrap()
         .starts_with(allowed_locations::NEEDS_ACCESS));
+}
+#[test]
+fn the_open_dialog_never_starts_above_the_home_folder() {
+    let home = PathBuf::from("/Users/ada");
+    let start = |target: &str| dialog_start(Path::new(target), Some(home.clone()));
+    assert_eq!(start("/"), home);
+    assert_eq!(start("/Users"), home);
+    assert_eq!(start("/Users/ada/Music"), PathBuf::from("/Users/ada/Music"));
+    assert_eq!(start("/Volumes/Backup"), PathBuf::from("/Volumes/Backup"));
 }
 #[test]
 fn allowing_access_to_an_unregistered_target_is_refused() {

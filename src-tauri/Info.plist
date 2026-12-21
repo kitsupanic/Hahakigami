@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tauri merges this into the Info.plist of both editions. The app uses none of these frameworks: macOS asks when a
+     scan the person started reaches a protected folder. -->
+<plist version="1.0">
+<dict>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Your scan reached your music and video library folders. Access lets the app read file names and sizes there to show how much disk space they use, for example that your Music library takes up 40 GB. Scanning does not open your media. Files are opened for a preview or moved to the Trash only when you choose to. Nothing is uploaded.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Your scan reached your photo library folder. Access lets the app read file names and sizes there to show how much disk space it uses, for example that your Photos library takes up 60 GB. Scanning does not open your photos. Files are opened for a preview or moved to the Trash only when you choose to. Nothing is uploaded.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Your scan reached the folder where macOS stores contacts. Access lets the app read file names and sizes there to show how much disk space it uses, for example 20 MB. Scanning does not open your contacts. Files are opened for a preview or moved to the Trash only when you choose to. Nothing is uploaded.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Your scan reached the folder where macOS stores calendars. Access lets the app read file names and sizes there to show how much disk space it uses, for example 20 MB. Scanning does not open your calendars. Files are opened for a preview or moved to the Trash only when you choose to. Nothing is uploaded.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Your scan reached the folder where macOS stores reminders. Access lets the app read file names and sizes there to show how much disk space it uses, for example 20 MB. Scanning does not open your reminders. Files are opened for a preview or moved to the Trash only when you choose to. Nothing is uploaded.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Your scan reached your Desktop folder. Access lets the app read file names and sizes there to show what uses disk space, for example a large video you left on the Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Your scan reached your Documents folder. Access lets the app read file names and sizes there to show what uses disk space, for example an old project folder that takes up 10 GB.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Your scan reached your Downloads folder. Access lets the app read file names and sizes there to show what uses disk space, for example old installers you can move to the Trash.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>You chose to scan a removable disk. Access lets the app read file names and sizes on it to show what uses its space, for example the largest folders on a USB drive.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>The location you chose is on a network disk. Access lets the app check what kind of disk it is, for example a shared drive on a server, so it can tell you that network disks cannot be scanned. It does not scan or upload the files on it.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Your scan reached a cloud storage folder. Access lets the app read file names and sizes there to show how much disk space it uses on this Mac, for example downloaded iCloud Drive files.</string>
+	<key>NSAppDataUsageDescription</key>
+	<string>Your scan reached folders where other apps keep their data. Access lets the app read file names and sizes there to show how much disk space each app uses, for example a 5 GB cache.</string>
+</dict>
+</plist>

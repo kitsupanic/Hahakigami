@@ -58,6 +58,7 @@ let allowFails: string | null;
 let refused: Set<string>;
 let mounted: string[];
 let picked: Target | null;
+let allowPicks: Target | null;
 let allowGate: Promise<void> | null;
 let container: HTMLDivElement, root: Root;
 const app = () => mock.app!;
@@ -91,6 +92,7 @@ beforeEach(async () => {
   refused = new Set();
   mounted = [hd.path, backup.path];
   picked = null;
+  allowPicks = null;
   allowGate = null;
   mock.invoke.mockReset();
   mock.invoke.mockImplementation(async (command: string, args: any) => {
@@ -116,7 +118,8 @@ beforeEach(async () => {
         if (allowFails) throw allowFails;
         // A cancelled dialog allows nothing.
         allowed = [...allowed, ...(allowing.get(args.targetId) ?? [])];
-        return [...allowed];
+        if (allowPicks) allowed = [...allowed, allowPicks.id];
+        return { allowedIds: [...allowed], picked: allowPicks };
       case "list_cleanup_queue":
         return { entries: [], revision: 0, warning: null, blocked: false };
       case "start_scan":
@@ -193,21 +196,39 @@ it("scans a disk with the normal action once it is allowed, without another dial
   expect(calls("start_scan").map(([, args]) => args.targetId)).toEqual(["hd"]);
 });
 
-it("keeps Allow access… when the dialog is cancelled or picks the wrong folder", async () => {
+it("keeps Allow access… when the dialog is cancelled or fails", async () => {
   await mount();
   await click(welcomeScan());
   expect(welcomeScan().textContent).toContain("Allow access…");
   expect(container.querySelector(".failure-results")).toBeNull();
-  allowFails = "Choose Macintosh HD in the Open dialog to allow access to it.";
+  allowFails = "The folder could not be remembered.";
   await click(welcomeScan());
   expect(container.querySelector(".failure-results h2")?.textContent).toBe(
     "Couldn’t allow access",
   );
   expect(container.querySelector(".failure-results")?.textContent).toContain(
-    "Choose Macintosh HD in the Open dialog",
+    "The folder could not be remembered.",
   );
   await act(() => app().setError(""));
   expect(welcomeScan().textContent).toContain("Allow access…");
+});
+
+it("selects the folder picked instead of the disk, ready to scan, and the disk still needs access", async () => {
+  allowPicks = {
+    ...hd,
+    id: "ada",
+    name: "ada",
+    path: "/Users/ada",
+    volume: false,
+  };
+  await mount();
+  await click(welcomeScan());
+  expect(welcomeScan().textContent).toContain("Scan ada");
+  expect(rowTag("Macintosh HD")).toBe("Needs access");
+  expect(toast()).toContain("Macintosh HD still needs access");
+  expect(calls("start_scan")).toHaveLength(0);
+  await click(welcomeScan());
+  expect(calls("start_scan").map(([, args]) => args.targetId)).toEqual(["ada"]);
 });
 
 it("shows an allowed disk as scannable straight away, as after a relaunch", async () => {
