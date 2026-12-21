@@ -52,8 +52,10 @@ Checks 3–6 therefore run before the startup disk is allowed.
    then quit and relaunch Lite. Each time it is still allowed and scans with no
    dialog.
 7. **Allow access for the startup disk.** Choose "Allow access…" for the
-   startup disk. The Open dialog opens at `/` (Macintosh HD). Click Open
-   without entering a folder. The startup disk scans with the normal action,
+   startup disk. The Open dialog opens at your home folder, never at `/`.
+   Click Open: the home folder is ready to scan and the startup disk still
+   needs access. Choose "Allow access…" for the startup disk again, pick
+   Macintosh HD in the dialog and click Open. The startup disk scans with the normal action,
    and every other disk now shows its normal scan action too.
 8. **Scan all disks scans everything.** Scan all disks scans every disk and
    reports nothing skipped.

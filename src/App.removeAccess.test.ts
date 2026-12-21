@@ -133,7 +133,7 @@ beforeEach(() => {
         allowed = allowed.filter((id) => id !== args.targetId);
         return [...allowed];
       case "allow_access":
-        return [...allowed];
+        return { allowedIds: [...allowed], picked: null };
       case "list_cleanup_queue":
         return queue;
       case "start_scan":

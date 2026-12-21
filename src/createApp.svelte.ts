@@ -663,8 +663,9 @@ export default function createApp() {
       if (request === folderRequest) pickerOpen = false;
     }
   }
-  // Allow access…: the Open dialog opens at the place; picking it makes it an Allowed location. It does not scan:
-  // once allowed, the place scans with the normal action. Cancelling changes nothing.
+  // Allow access…: the folder picked in the Open dialog becomes an Allowed location. It may be another folder than
+  // the place (the dialog suggests the home folder for the startup disk): that folder is selected instead. It does
+  // not scan: once allowed, a location scans with the normal action. Cancelling changes nothing.
   async function allowAccess(place: Target) {
     if (pickerBlocked()) return;
     pickerOpen = true;
@@ -673,15 +674,23 @@ export default function createApp() {
     const current = () => !disposed && request === folderRequest;
     quickLook.dismiss();
     try {
-      const ids = await invoke<string[] | null>("allow_access", {
-        targetId: place.id,
-      });
-      if (current()) allowedIds = new Set(ids ?? []);
+      const { allowedIds: ids, picked } = await invoke<{
+        allowedIds: string[];
+        picked: Target | null;
+      }>("allow_access", { targetId: place.id });
+      if (!current()) return;
+      allowedIds = new Set(ids);
+      if (picked && needsAccess(place)) {
+        target = listPlace(picked, true);
+        showToast(
+          `${picked.name} is allowed. ${place.name} still needs access.`,
+        );
+      }
     } catch (e) {
       if (current())
         fail(e, {
           title: "Couldn’t allow access",
-          reason: `${place.name} was not allowed. Choose Allow access… and pick it in the Open dialog to try again.`,
+          reason: `${place.name} was not allowed. Choose Allow access… to try again.`,
         });
     } finally {
       if (request === folderRequest) {

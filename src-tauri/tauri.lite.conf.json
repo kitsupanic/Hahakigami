@@ -19,6 +19,7 @@
   "bundle": {
     "macOS": {
       "minimumSystemVersion": "14.0",
+      "bundleVersion": "2",
       "entitlements": "entitlements/lite.entitlements"
     }
   }
